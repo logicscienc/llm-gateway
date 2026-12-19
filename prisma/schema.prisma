@@ -1,0 +1,37 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model ApiKey {
+  id          String     @id @default(cuid())
+  name        String
+  keyHash     String     @unique   // store a hash, never the raw key
+  keyPrefix   String               // first few chars, for identifying a key
+  budgetPaise BigInt               // cap in paise (₹1 = 100 paise)
+  spentPaise  BigInt     @default(0)
+  active      Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  usage       UsageLog[]
+}
+
+model UsageLog {
+  id          String   @id @default(cuid())
+  apiKeyId    String
+  apiKey      ApiKey   @relation(fields: [apiKeyId], references: [id])
+  provider    String
+  model       String
+  tokensIn    Int
+  tokensOut   Int
+  costPaise   BigInt
+  status      String             // success | fallback | error
+  latencyMs   Int
+  createdAt   DateTime @default(now())
+
+  @@index([apiKeyId, createdAt])
+}
