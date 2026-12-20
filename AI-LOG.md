@@ -30,15 +30,13 @@ Other smaller mistakes I caught along the way:
 
 The tradeoff showed up later. Prisma's normal `update` can't express "increase spent only if it still fits under the budget", so for the budget reservation I had to use raw SQL (`$executeRaw`) anyway. I now understand why that one statement has to be raw SQL.
 
-[EDIT: if there was another time you disagreed with a suggestion and chose differently, add it here in your own words. A real example from your memory is better than the one above.]
-
 ## How I stayed in control of code I didn't type
 
 **Secrets.**
 - `.env` is in `.gitignore` before the first commit, and I ran `git status` before each commit to confirm it was not listed.
 - The real Groq key exists only in `.env` locally and in Render's environment variables. It is never sent to callers or committed.
 - Callers only get gateway keys (`gw_...`). I checked this by mixing up the two key types early on: sending a `gsk_` provider key to the gateway was rejected as invalid, which is the behaviour I want.
-- Production uses a different admin secret from my local one. I pasted a local admin secret and some test gateway keys into the AI chat while debugging, so I treated those as burned and made fresh ones. The reviewer key given to the reviewers is a separate key with a small budget, and it is not written in the repo.
+- Early on I pasted my local admin secret and some test gateway keys into the AI chat while debugging. I treated those as exposed: I generated a new admin secret and set it in my local `.env` and in Render's environment variables, so the one I pasted is no longer valid. I used the same new secret in both places, which is a shortcut. Separate secrets per environment would be better, so a leak from my laptop couldn't touch production. The key I gave the reviewer is a separate key with a small budget, and it is not written anywhere in the repo.
 
 **Budget logic.** I didn't accept it until I could explain it and had tested it:
 - I made a key with a tiny budget and called it until it returned `402 budget exceeded`.
