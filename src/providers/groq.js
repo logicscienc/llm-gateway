@@ -5,6 +5,13 @@ export async function callGroq({ model, messages, maxTokens }) {
   const timer = setTimeout(() => controller.abort(), 15000); // 15s timeout
 
   try {
+    // Test switch: set FORCE_PROVIDER_FAIL=true in .env to simulate an outage
+    if (process.env.FORCE_PROVIDER_FAIL === "true") {
+      const err = new Error("Simulated provider outage");
+      err.status = 503;
+      throw err;
+    }
+
     const res = await fetch(URL, {
       method: "POST",
       headers: {

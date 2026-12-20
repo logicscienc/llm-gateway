@@ -2,7 +2,7 @@ import express from "express";
 import { prisma } from "./db.js";
 import { generateKey } from "./keys.js";
 import { requireAdmin, requireApiKey } from "./middleware.js";
-import { callGroq } from "./providers/groq.js";
+import { callWithFallback } from "./gateway.js";
 import { logUsage } from "./usage.js";
 import { reserveBudget, adjustBudget } from "./budget.js";
 import { estimateCostPaise, worstCaseCostPaise } from "./pricing.js";
@@ -51,11 +51,6 @@ app.post("/admin/keys", requireAdmin, async (req, res) => {
   }
 });
 
-// Temporary route to test auth (we'll delete it later)
-app.get("/v1/whoami", requireApiKey, (req, res) => {
-  res.json({ name: req.apiKey.name, prefix: req.apiKey.keyPrefix });
-});
-
 // Proxy a chat request to the provider
 app.post("/v1/chat", requireApiKey, async (req, res) => {
   const { messages, model, max_tokens } = req.body || {};
@@ -81,7 +76,11 @@ app.post("/v1/chat", requireApiKey, async (req, res) => {
   const started = Date.now();
   try {
     // 2. Call the provider
-    const result = await callGroq({ model: useModel, messages, maxTokens });
+      const { result, provider, usedFallback } = await callWithFallback({
+      model: useModel,
+      messages,
+      maxTokens,
+    });
 
     // 3. Settle: swap the reservation for the real cost
     const actual = estimateCostPaise(result.model, result.tokensIn, result.tokensOut);
@@ -89,21 +88,64 @@ app.post("/v1/chat", requireApiKey, async (req, res) => {
 
     await logUsage({
       apiKeyId: req.apiKey.id,
-      provider: "groq",
+      provider,
       model: result.model,
       tokensIn: result.tokensIn,
       tokensOut: result.tokensOut,
       costPaise: actual,
-      status: "success",
+            status: usedFallback ? "fallback" : "success",
       latencyMs: Date.now() - started,
     });
 
-    res.json({ ...result, costPaise: Number(actual) });
+       res.json({ ...result, provider, usedFallback, costPaise: Number(actual) });
   } catch (e) {
     // 4. Provider failed: give the whole reservation back
     console.error(e.message);
     await adjustBudget(req.apiKey.id, -reserved);
     res.status(502).json({ error: "provider failed" });
+  }
+});
+
+// Admin: how much has a key spent?
+app.get("/usage", requireAdmin, async (req, res) => {
+  try {
+    const { keyId } = req.query;
+    if (!keyId) {
+      return res.status(400).json({ error: "keyId query param required" });
+    }
+
+    const key = await prisma.apiKey.findUnique({ where: { id: String(keyId) } });
+    if (!key) {
+      return res.status(404).json({ error: "key not found" });
+    }
+
+    // Per-model breakdown from the log table
+    const byModel = await prisma.usageLog.groupBy({
+      by: ["provider", "model", "status"],
+      where: { apiKeyId: key.id },
+      _count: { _all: true },
+      _sum: { tokensIn: true, tokensOut: true, costPaise: true },
+    });
+
+    res.json({
+      id: key.id,
+      name: key.name,
+      budgetPaise: Number(key.budgetPaise),
+      spentPaise: Number(key.spentPaise),
+      remainingPaise: Number(key.budgetPaise - key.spentPaise),
+      breakdown: byModel.map((r) => ({
+        provider: r.provider,
+        model: r.model,
+        status: r.status,
+        requests: r._count._all,
+        tokensIn: r._sum.tokensIn,
+        tokensOut: r._sum.tokensOut,
+        costPaise: Number(r._sum.costPaise),
+      })),
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "internal error" });
   }
 });
 

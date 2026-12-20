@@ -2,15 +2,19 @@
   "name": "llm-gateway",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "src/server.js",
   "scripts": {
-    "dev": "node --watch --env-file=.env src/server.js",
-  "start": "node src/server.js"
+    "dev": "node --watch --watch-path=./src --env-file=.env src/server.js",
+    "start": "node src/server.js",
+    "postinstall": "prisma generate"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "@prisma/client": "^6.19.3",
     "dotenv": "^18.0.10",
