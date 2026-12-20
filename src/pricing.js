@@ -18,3 +18,7 @@ export function estimateCostPaise(model, tokensIn, tokensOut) {
 export function worstCaseCostPaise(model, tokensInEstimate, maxTokens) {
   return estimateCostPaise(model, tokensInEstimate, maxTokens);
 }
+
+export function isPricedModel(model) {
+  return Object.prototype.hasOwnProperty.call(PRICES_USD_PER_M, model);
+}

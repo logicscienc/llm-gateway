@@ -5,7 +5,7 @@ import { requireAdmin, requireApiKey } from "./middleware.js";
 import { callWithFallback } from "./gateway.js";
 import { logUsage } from "./usage.js";
 import { reserveBudget, adjustBudget } from "./budget.js";
-import { estimateCostPaise, worstCaseCostPaise } from "./pricing.js";
+import { estimateCostPaise, worstCaseCostPaise,  isPricedModel } from "./pricing.js";
 
 const app = express();
 app.use(express.json());
@@ -60,6 +60,9 @@ app.post("/v1/chat", requireApiKey, async (req, res) => {
   }
 
   const useModel = model || process.env.DEFAULT_MODEL;
+    if (!isPricedModel(useModel)) {
+    return res.status(400).json({ error: "model not supported" });
+  }
   const maxTokens = max_tokens || 1024;
 
   // Rough input size: ~4 characters per token
