@@ -10,8 +10,6 @@ I used Claude (Anthropic) in the claude.ai chat as a pair programmer for the who
 - Debug errors by pasting terminal output and PowerShell output back into the chat.
 - Draft the README, DECISIONS.md and this file, which I then edited.
 
-[EDIT: add any other tools you used, such as Copilot, ChatGPT or Stack Overflow. If you used none, leave this as is.]
-
 I did not use an AI coding agent that edits the repo directly. Every change went through me, and I ran it locally before committing.
 
 Honest summary: AI generated most of the code. I can explain it, and the sections below show how I checked it.
