@@ -3,6 +3,7 @@ import { prisma } from "./db.js";
 import { generateKey } from "./keys.js";
 import { requireAdmin, requireApiKey } from "./middleware.js";
 import { callGroq } from "./providers/groq.js";
+import { logUsage } from "./usage.js";
 
 const app = express();
 app.use(express.json());
@@ -61,13 +62,25 @@ app.post("/v1/chat", requireApiKey, async (req, res) => {
     return res.status(400).json({ error: "messages must be a non-empty array" });
   }
 
+  const started = Date.now();
   try {
     const result = await callGroq({
       model: model || process.env.DEFAULT_MODEL,
       messages,
       maxTokens: max_tokens || 1024,
     });
-    res.json(result);
+
+    const costPaise = await logUsage({
+      apiKeyId: req.apiKey.id,
+      provider: "groq",
+      model: result.model,
+      tokensIn: result.tokensIn,
+      tokensOut: result.tokensOut,
+      status: "success",
+      latencyMs: Date.now() - started,
+    });
+
+    res.json({ ...result, costPaise: Number(costPaise) });
   } catch (e) {
     console.error(e.message);
     res.status(502).json({ error: "provider failed" });
