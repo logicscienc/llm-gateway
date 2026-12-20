@@ -4,6 +4,8 @@ import { generateKey } from "./keys.js";
 import { requireAdmin, requireApiKey } from "./middleware.js";
 import { callGroq } from "./providers/groq.js";
 import { logUsage } from "./usage.js";
+import { reserveBudget, adjustBudget } from "./budget.js";
+import { estimateCostPaise, worstCaseCostPaise } from "./pricing.js";
 
 const app = express();
 app.use(express.json());
@@ -62,27 +64,45 @@ app.post("/v1/chat", requireApiKey, async (req, res) => {
     return res.status(400).json({ error: "messages must be a non-empty array" });
   }
 
+  const useModel = model || process.env.DEFAULT_MODEL;
+  const maxTokens = max_tokens || 1024;
+
+  // Rough input size: ~4 characters per token
+  const inputChars = JSON.stringify(messages).length;
+  const tokensInEstimate = Math.ceil(inputChars / 4);
+  const reserved = worstCaseCostPaise(useModel, tokensInEstimate, maxTokens);
+
+  // 1. Reserve atomically. If it doesn't fit, block.
+  const ok = await reserveBudget(req.apiKey.id, reserved);
+  if (!ok) {
+    return res.status(402).json({ error: "budget exceeded" });
+  }
+
   const started = Date.now();
   try {
-    const result = await callGroq({
-      model: model || process.env.DEFAULT_MODEL,
-      messages,
-      maxTokens: max_tokens || 1024,
-    });
+    // 2. Call the provider
+    const result = await callGroq({ model: useModel, messages, maxTokens });
 
-    const costPaise = await logUsage({
+    // 3. Settle: swap the reservation for the real cost
+    const actual = estimateCostPaise(result.model, result.tokensIn, result.tokensOut);
+    await adjustBudget(req.apiKey.id, actual - reserved);
+
+    await logUsage({
       apiKeyId: req.apiKey.id,
       provider: "groq",
       model: result.model,
       tokensIn: result.tokensIn,
       tokensOut: result.tokensOut,
+      costPaise: actual,
       status: "success",
       latencyMs: Date.now() - started,
     });
 
-    res.json({ ...result, costPaise: Number(costPaise) });
+    res.json({ ...result, costPaise: Number(actual) });
   } catch (e) {
+    // 4. Provider failed: give the whole reservation back
     console.error(e.message);
+    await adjustBudget(req.apiKey.id, -reserved);
     res.status(502).json({ error: "provider failed" });
   }
 });

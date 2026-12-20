@@ -12,3 +12,9 @@ export function estimateCostPaise(model, tokensIn, tokensOut) {
   const usd = (tokensIn * p.in + tokensOut * p.out) / 1_000_000;
   return BigInt(Math.ceil(usd * USD_TO_INR * 100));
 }
+
+
+// Worst-case cost: assume every input token and the full max_tokens are used.
+export function worstCaseCostPaise(model, tokensInEstimate, maxTokens) {
+  return estimateCostPaise(model, tokensInEstimate, maxTokens);
+}
